@@ -1,0 +1,80 @@
+# Franklin T10 (RT410) - SIM unlock notes
+
+Brief notes on freeing a **Franklin T10** hotspot (`RT410`, firmware `RT41021.FR.2669`)
+from its carrier SIM lock. Everything was done locally against the device
+(`192.168.0.1`) - no carrier or manufacturer contact, no paid service.
+
+> For devices you own. Unlocking changes modem state; do it at your own risk.
+
+## Result
+
+- `simlock_enable`: `on` -> `off`
+- Verified again after a full reboot: still `off` (persistent, stored in modem NV).
+
+## How it works
+
+1. **Web UI access.** Log into the admin web interface (`http://192.168.0.1`).
+2. **Config backup.** Backup & Restore page -> download the encrypted config
+   (`GET /cgi-bin/settings.device-backup_and_restore.cgi?command=backup`).
+3. **Command injection in the upload filename.** The restore upload endpoint
+   `POST /cgi-bin/file_send.cgi?command=user_cfg_restore` interpolates the
+   multipart `filename` into a shell command. Shell substitutions in the
+   filename are executed (verify with `$(sleep 5)` - the request takes 5 s
+   longer, twice).
+   - The filename is also used as a file path, so it must not contain a literal
+     `/`: build slashes at runtime, e.g. `P=$(printf '\057')`.
+   - The CGI's stdout is the HTTP response, so output can be exfiltrated with
+     `...>/proc/$PPID/fd/1`.
+   - Example filename (single line):
+
+     ```
+     $(P=$(printf '\057')&&exec>${P}proc${P}${PPID}${P}fd${P}1&&id&&true)
+     ```
+
+   This runs as `www-data`.
+4. **Read the expected unlock code.** Submit any wrong code once:
+
+   ```json
+   POST /cgi-bin/settings.mobile_network-sim.cgi
+   {"command":"save_simlock_enable",
+    "data":{"security_code":"00000000","simlock_enable":"off"}}
+   ```
+
+   The check writes the expected code to `/var/tmp/check_simlock_security`
+   (`code=XXXXXXXX`). Read it with the same exfil trick.
+5. **Unlock.** Submit the real code:
+
+   ```json
+   POST /cgi-bin/settings.mobile_network-sim.cgi
+   {"command":"save_simlock_enable",
+    "data":{"security_code":"<code>","simlock_enable":"off"}}
+   ```
+
+6. **Verify.** `{"command":"load_simlock_enable"}` returns
+   `"simlock_enable": "off"`. Re-confirmed after reboot.
+
+## Why this works (short version)
+
+The code check runs in `QCMAP_Web_CLIENT` on the device: it derives the
+expected 8-hex-digit code, writes it to `/var/tmp/check_simlock_security` and
+compares it with user input. The code file is readable once you have any code
+execution on the device, so the "secret" is disclosed by the check itself.
+
+## Fix suggestions (for Franklin / carrier)
+
+- Never pass multipart filenames (or any user input) to a shell; use `exec*`
+  with argument vectors, or strictly allow-list `[A-Za-z0-9._-]`.
+- Do not leave the expected SIM-lock code in a world-readable temp file.
+- Run CGIs with the least privilege and a dedicated sandbox.
+
+---
+
+## بالعربي (ملخص)
+
+- الجهاز: Franklin T10 (RT410) إصدار RT41021.FR.2669.
+- تم استغلال ثغرة حقن أوامر في اسم الملف المرفوع عبر صفحة استعادة النسخة
+  الاحتياطية في واجهة الويب، والحصول على تنفيذ أوامر بصلاحيات `www-data`.
+- عند إدخال رمز فتح خاطئ مرة واحدة، يكتب النظام الرمز الصحيح في
+  `/var/tmp/check_simlock_security`، فقرأناه ثم أدخلناه من صفحة SIM.
+- النتيجة: `simlock_enable = off` وبقي كذلك بعد إعادة التشغيل.
+- الطريقة للجهاز الذي تملكه فقط.
