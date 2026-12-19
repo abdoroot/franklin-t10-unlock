@@ -6,6 +6,35 @@ from its carrier SIM lock. Everything was done locally against the device
 
 > For devices you own. Unlocking changes modem state; do it at your own risk.
 
+## Network service ("No Service") - band compatibility
+
+After unlocking, a UAE `du` SIM showed **No Service**. This is a hardware band
+limitation, not a lock problem:
+
+Supported bands of the RT410 (FCC ID `XHG-RT410`, fccid.io filing):
+
+- LTE: B2, B4, B5, B12, B25, B26, B41, B66, B71
+- WCDMA: B2, B4, B5
+
+Typical UAE networks:
+
+- du / Etisalat LTE: B1, B3, B7, B20 - 3G: B1, B8
+
+No overlap, so the modem cannot register:
+
+```
+AT+CPIN?   -> +CPIN: READY            (SIM is fine)
+AT+CREG?   -> +CREG: 0,0              (not registered, not searching)
+AT+CEREG?  -> +CEREG: 0,0
+AT+COPS?   -> +COPS: 0                (no operator)
+AT+COPS=?  -> +CME ERROR: operation not allowed
+AT+COPS=1,2,"42403" -> +CME ERROR: no network service
+```
+
+The SIM is read correctly (IMSI `42403...`), but the radio ranges do not match.
+The hotspot only works on networks using one of the supported bands (US
+carriers and a few others).
+
 ## Script
 
 `unlock_t10.sh` automates the procedure (Linux host with `curl` + `python3`).
@@ -103,3 +132,6 @@ execution on the device, so the "secret" is disclosed by the check itself.
   `/var/tmp/check_simlock_security`، فقرأناه ثم أدخلناه من صفحة SIM.
 - النتيجة: `simlock_enable = off` وبقي كذلك بعد إعادة التشغيل.
 - الطريقة للجهاز الذي تملكه فقط.
+- ملاحظة للشبكة: الجهاز يدعم نطاقات LTE الأمريكية فقط (B2/B4/B5/B12/B25/B26/B41/B66/B71)،
+  لذا لا يمكنه الاتصال بشبكات du/Etisalat في الإمارات (B1/B3/B7/B20) — سبب رسالة
+  "No Service" هو عدم توافق النطاقات وليس القفل.
