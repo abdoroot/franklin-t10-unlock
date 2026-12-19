@@ -5,6 +5,7 @@
 # Usage:
 #   T10_PASSWORD=<admin pw> ./unlock_t10.sh probe     # test command execution
 #   T10_PASSWORD=<admin pw> ./unlock_t10.sh status    # show SIM-lock state
+#   T10_PASSWORD=<admin pw> ./unlock_t10.sh netcheck  # modem bands + service state
 #   T10_PASSWORD=<admin pw> ./unlock_t10.sh reveal    # 1 wrong code -> read expected code
 #   T10_PASSWORD=<admin pw> ./unlock_t10.sh apply <code>   # disable SIM lock
 #
@@ -126,6 +127,26 @@ cmd_status() {
   echo
 }
 
+# Print the modem's real band view and current service state.
+# The band page is a hidden Sprintdiag page: it only answers when a session
+# marker for the current web cookie exists in /var/www/session/sprintdiag2.
+cmd_netcheck() {
+  local cookie
+  cookie=$(awk '/frkrouter/{print $7}' "$COOKIE")
+  [ -n "$cookie" ] || die "no frkrouter cookie in $COOKIE"
+  devcmd "touch /var/www/session/sprintdiag2/frkrouter=$cookie" >/dev/null
+  echo "--- modem band view (hidden Sprintdiag page):"
+  api 'sprintdiag2.data-lte.cgi' '{"command":"load"}' \
+    | sed -n '/supported_band/,/]/p; /configured_band/,/]/p'
+  echo "--- modem status:"
+  devcmd 'cat /var/tmp/qcmap_status.cfg' \
+    | grep -E 'usim_state|usim=|imsi=|iccid=|technology=|srv_state=|sig_level=|net_state=' \
+    | sort -u
+  echo "--- carrier profile:"
+  devcmd 'cat /data/configs/current /data/configs/brand 2>/dev/null'
+  echo
+}
+
 cmd_reveal() {
   echo "This submits ONE wrong unlock code."
   echo "2 wrong codes are allowed; the 3rd reboots the device."
@@ -158,6 +179,7 @@ cmd_apply() {
 case "${1:-}" in
   probe)  login; ensure_password_ready probe; download_backup; cmd_probe ;;
   status) login; ensure_password_ready status; cmd_status ;;
+  netcheck) login; ensure_password_ready netcheck; download_backup; cmd_netcheck ;;
   reveal) login; ensure_password_ready reveal; download_backup; cmd_reveal ;;
   apply)  login; ensure_password_ready apply; cmd_apply "${2:-}" ;;
   -h|--help|help) usage 0 ;;

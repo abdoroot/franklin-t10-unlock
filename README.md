@@ -8,32 +8,55 @@ from its carrier SIM lock. Everything was done locally against the device
 
 ## Network service ("No Service") - band compatibility
 
-After unlocking, a UAE `du` SIM showed **No Service**. This is a hardware band
-limitation, not a lock problem:
+After unlocking, a UAE `du` SIM (IMSI `42403...`) shows **No Service** /
+`Limited Service`. This is a band limitation, not a lock problem
+(`simlock_enable=off`, the SIM is read fine).
 
-Supported bands of the RT410 (FCC ID `XHG-RT410`, fccid.io filing):
+Supported bands of the RT410 - verified **on the device itself**, not only
+from the FCC filing:
 
-- LTE: B2, B4, B5, B12, B25, B26, B41, B66, B71
-- WCDMA: B2, B4, B5
+| Source | LTE bands |
+| --- | --- |
+| Modem QMI band list (hidden Sprintdiag "Band & Priority" page, `sprintdiag2.data-lte.cgi`) | B2 B4 B5 B12 B25 B26 B41 B66 B71 |
+| Active T-Mobile carrier profile (`/etc/default/configs/TMOBILE/mcfg_sw.mbn`) | US bands only |
+| FCC ID `XHG-RT410` grant (US model) | B2 B4 B5 B12 B25 B26 B41 B66 B71 (WCDMA B2/B4/B5) |
 
-Typical UAE networks:
+Typical UAE networks (du / Etisalat): LTE B1 B3 B7 B8 B20 B28, 3G B1 B8 -
+no overlap, so the modem cannot register.
 
-- du / Etisalat LTE: B1, B3, B7, B20 - 3G: B1, B8
-
-No overlap, so the modem cannot register:
+Status on the device with the UAE SIM inserted (`/var/tmp/qcmap_status.cfg`):
 
 ```
-AT+CPIN?   -> +CPIN: READY            (SIM is fine)
-AT+CREG?   -> +CREG: 0,0              (not registered, not searching)
-AT+CEREG?  -> +CEREG: 0,0
-AT+COPS?   -> +COPS: 0                (no operator)
-AT+COPS=?  -> +CME ERROR: operation not allowed
-AT+COPS=1,2,"42403" -> +CME ERROR: no network service
+usim_state=Present   imsi=42403...
+technology=No Service
+srv_state=Limited Service
+sig_level=0
 ```
 
-The SIM is read correctly (IMSI `42403...`), but the radio ranges do not match.
-The hotspot only works on networks using one of the supported bands (US
-carriers and a few others).
+Attempted software fix (**does not work**): the hidden band page accepts bands
+outside the supported list. For example `apply_band_priorities` with
+`["4","2","12","5","66","71","25","26","41","1","3","7","8","20","28"]`
+returns `S_OK` and `configured_band` keeps the list even after a reboot, but
+`supported_band` stays US-only and no service appears - the priority list does
+not override the modem's band capability.
+
+**Conclusion:** the RT410 is a US-band device. It cannot get cellular service
+on UAE networks and this firmware exposes no setting that changes that.
+
+### Quick check next time (5 minutes)
+
+1. Log into the web UI, then in the browser devtools note the `frkrouter`
+   cookie value.
+2. Get command execution (see `unlock_t10.sh probe` / the injection below) and
+   create a hidden-page session file for that cookie:
+   `touch /var/www/session/sprintdiag2/frkrouter=<cookie>`
+3. `POST /cgi-bin/sprintdiag2.data-lte.cgi` with `{"command":"load"}` - the
+   reply lists `supported_band` / `configured_band` (the modem's real view).
+4. Read `/var/tmp/qcmap_status.cfg` for `usim_state`, `technology`,
+   `srv_state`, `sig_level`. `usim_state=Present` + `Limited Service` +
+   `sig_level=0` = no compatible network in range.
+5. Don't waste time changing bands: the list above is the full set the modem
+   reports, and adding others to the priority list has no effect.
 
 ## Script
 
@@ -44,6 +67,7 @@ Franklin T10 User Guide); set `T10_PASSWORD` if the password was changed.
 ```bash
 ./unlock_t10.sh probe    # test command execution
 ./unlock_t10.sh status   # show SIM-lock state
+./unlock_t10.sh netcheck # modem bands + service state (needs a SIM for full info)
 ./unlock_t10.sh reveal   # 1 wrong code -> read expected code
 ./unlock_t10.sh apply <code>   # disable SIM lock
 ```
@@ -119,6 +143,10 @@ execution on the device, so the "secret" is disclosed by the check itself.
 - Never pass multipart filenames (or any user input) to a shell; use `exec*`
   with argument vectors, or strictly allow-list `[A-Za-z0-9._-]`.
 - Do not leave the expected SIM-lock code in a world-readable temp file.
+- Do not ship signing keys on the device: `rt410_conf_pri_key.pem` (the
+  config-signing **private** key) is world-readable in
+  `/var/www/htdocs/cgi-bin/`, and the config AES key/IV appear in the
+  `openssl enc` command line while a backup is packaged.
 - Run CGIs with the least privilege and a dedicated sandbox.
 
 ---
@@ -133,5 +161,10 @@ execution on the device, so the "secret" is disclosed by the check itself.
 - النتيجة: `simlock_enable = off` وبقي كذلك بعد إعادة التشغيل.
 - الطريقة للجهاز الذي تملكه فقط.
 - ملاحظة للشبكة: الجهاز يدعم نطاقات LTE الأمريكية فقط (B2/B4/B5/B12/B25/B26/B41/B66/B71)،
-  لذا لا يمكنه الاتصال بشبكات du/Etisalat في الإمارات (B1/B3/B7/B20) — سبب رسالة
-  "No Service" هو عدم توافق النطاقات وليس القفل.
+  وتم التأكد من ذلك من داخل الجهاز نفسه (قائمة النطاقات التي يبلّغ عنها المودم عبر صفحة
+  Sprintdiag المخفية)، وليس فقط من ملف FCC. شريحة du تعمل وتُقرأ (IMSI 42403...) لكن
+  الشبكات الإماراتية تعمل على B1/B3/B7/B8/B20/B28 فلا يوجد أي تقاطع، والنتيجة
+  "No Service / Limited Service" — وليست مشكلة قفل.
+- جرّبنا إضافة النطاقات الإماراتية إلى قائمة أولوية النطاقات: المودم يقبلها ويحفظها
+  لكنها لا تغيّر قائمة النطاقات المدعومة ولا تعطي خدمة. لا يوجد إعداد في هذا
+  الإصدار يتجاوز ذلك.
