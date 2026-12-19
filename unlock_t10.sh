@@ -22,7 +22,7 @@ REQ="$(mktemp)"
 trap 'rm -f "$COOKIE" "$BACKUP" "$REQ"' EXIT
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
