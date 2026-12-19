@@ -10,11 +10,12 @@
 #
 # Environment:
 #   T10_IP        device address   (default: 192.168.0.1)
-#   T10_PASSWORD  admin password   (required)
+#   T10_PASSWORD  admin password   (default: admin, the factory password)
 set -u
 
 IP="${T10_IP:-192.168.0.1}"
-ADMIN_PW="${T10_PASSWORD:-}"
+ADMIN_PW="${T10_PASSWORD:-admin}"
+ADMIN_PW_SRC=$([ -n "${T10_PASSWORD:-}" ] && echo "T10_PASSWORD" || echo "factory default 'admin'")
 COOKIE="$(mktemp)"
 BACKUP="$(mktemp)"
 REQ="$(mktemp)"
@@ -36,14 +37,14 @@ api() { # api <cgi name> <json body>
 }
 
 login() {
-  [ -n "$ADMIN_PW" ] || die "set T10_PASSWORD to the web-UI admin password"
   curl -sS --max-time 10 -c "$COOKIE" -o /dev/null "http://$IP/" || die "device not reachable at $IP"
   local res
   res=$(curl -sS --max-time 10 -b "$COOKIE" -c "$COOKIE" \
         -H 'Content-Type: application/json' \
         --data "{\"command\":\"log_in\",\"params\":{\"password\":\"$ADMIN_PW\"}}" \
         "http://$IP/cgi-bin/login.cgi")
-  echo "$res" | grep -q 'S_LOGIN' || die "login failed: $res"
+  echo "$res" | grep -q 'S_LOGIN' || die "login failed with password from $ADMIN_PW_SRC: $res
+(wrong password? after 5 bad attempts the web UI locks for 3 minutes)"
 }
 
 download_backup() {

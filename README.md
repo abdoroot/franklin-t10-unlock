@@ -8,13 +8,15 @@ from its carrier SIM lock. Everything was done locally against the device
 
 ## Script
 
-`unlock_t10.sh` automates the procedure (Linux host with `curl` + `python3`):
+`unlock_t10.sh` automates the procedure (Linux host with `curl` + `python3`).
+The admin password defaults to the factory password **`admin`** (per the
+Franklin T10 User Guide); set `T10_PASSWORD` if the password was changed.
 
 ```bash
-T10_PASSWORD='<admin password>' ./unlock_t10.sh probe    # test command execution
-T10_PASSWORD='<admin password>' ./unlock_t10.sh status   # show SIM-lock state
-T10_PASSWORD='<admin password>' ./unlock_t10.sh reveal   # 1 wrong code -> read expected code
-T10_PASSWORD='<admin password>' ./unlock_t10.sh apply <code>   # disable SIM lock
+./unlock_t10.sh probe    # test command execution
+./unlock_t10.sh status   # show SIM-lock state
+./unlock_t10.sh reveal   # 1 wrong code -> read expected code
+./unlock_t10.sh apply <code>   # disable SIM lock
 ```
 
 `T10_IP` overrides the device address (default `192.168.0.1`).
