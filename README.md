@@ -6,6 +6,22 @@ from its carrier SIM lock. Everything was done locally against the device
 
 > For devices you own. Unlocking changes modem state; do it at your own risk.
 
+## Script
+
+`unlock_t10.sh` automates the procedure (Linux host with `curl` + `python3`):
+
+```bash
+T10_PASSWORD='<admin password>' ./unlock_t10.sh probe    # test command execution
+T10_PASSWORD='<admin password>' ./unlock_t10.sh status   # show SIM-lock state
+T10_PASSWORD='<admin password>' ./unlock_t10.sh reveal   # 1 wrong code -> read expected code
+T10_PASSWORD='<admin password>' ./unlock_t10.sh apply <code>   # disable SIM lock
+```
+
+`T10_IP` overrides the device address (default `192.168.0.1`).
+`reveal` submits exactly one wrong code, prints the expected code from
+`/var/tmp/check_simlock_security`, then clears the failure counter.
+Only 2 wrong codes are allowed before the device reboots.
+
 ## Result
 
 - `simlock_enable`: `on` -> `off`
