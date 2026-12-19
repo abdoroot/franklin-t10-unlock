@@ -24,6 +24,13 @@ Franklin T10 User Guide); set `T10_PASSWORD` if the password was changed.
 `/var/tmp/check_simlock_security`, then clears the failure counter.
 Only 2 wrong codes are allowed before the device reboots.
 
+If the device still has the factory password, it forces a change on first
+login. Pass a new one and the script does it automatically:
+
+```bash
+T10_PASSWORD=admin T10_NEW_PASSWORD='MyNewPass123' ./unlock_t10.sh probe
+```
+
 ## Result
 
 - `simlock_enable`: `on` -> `off`

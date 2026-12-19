@@ -9,8 +9,10 @@
 #   T10_PASSWORD=<admin pw> ./unlock_t10.sh apply <code>   # disable SIM lock
 #
 # Environment:
-#   T10_IP        device address   (default: 192.168.0.1)
-#   T10_PASSWORD  admin password   (default: admin, the factory password)
+#   T10_IP            device address   (default: 192.168.0.1)
+#   T10_PASSWORD      admin password   (default: admin, the factory password)
+#   T10_NEW_PASSWORD  new admin password (only needed if the device forces
+#                     a change because it still uses the default password)
 set -u
 
 IP="${T10_IP:-192.168.0.1}"
@@ -52,6 +54,31 @@ download_backup() {
     "http://$IP/cgi-bin/settings.device-backup_and_restore.cgi?command=backup" \
     -o "$BACKUP" || die "backup download failed"
   [ -s "$BACKUP" ] || die "empty backup"
+}
+
+# The factory password must be changed before the device lets you configure it.
+# If the device still uses the default password, change it to T10_NEW_PASSWORD.
+ensure_password_ready() {
+  local res
+  res=$(api 'login.cgi' '{"command":"check_default_password"}')
+  if ! echo "$res" | grep -q 'F_DEFAULT' &&
+     ! echo "$res" | grep -q '"login_default_password": *1'; then
+    return 0
+  fi
+  if [ -z "${T10_NEW_PASSWORD:-}" ]; then
+    die "the device still uses the default admin password and forces a change.
+set T10_NEW_PASSWORD to a new password and re-run, e.g.:
+  T10_PASSWORD=admin T10_NEW_PASSWORD='MyNewPass123' $0 ${1:-probe}
+(8-16 characters, at least one letter, allowed: letters digits !@#%_-)"
+  fi
+  echo "device forces a password change, setting a new admin password..." >&2
+  api 'settings.device-web_interface.cgi' \
+    "{\"command\":\"save\",\"params\":null,\"data\":{\"display_password\":\"\",\"current_password\":\"$ADMIN_PW\",\"new_password\":\"$T10_NEW_PASSWORD\"}}"
+  echo >&2
+  ADMIN_PW="$T10_NEW_PASSWORD"
+  ADMIN_PW_SRC="T10_NEW_PASSWORD"
+  login
+  echo "admin password is now: $T10_NEW_PASSWORD" >&2
 }
 
 # Run a shell command on the device (as www-data) and print its output.
@@ -129,10 +156,10 @@ cmd_apply() {
 # --- main -------------------------------------------------------------------
 
 case "${1:-}" in
-  probe)  login; download_backup; cmd_probe ;;
-  status) login; cmd_status ;;
-  reveal) login; download_backup; cmd_reveal ;;
-  apply)  login; cmd_apply "${2:-}" ;;
+  probe)  login; ensure_password_ready probe; download_backup; cmd_probe ;;
+  status) login; ensure_password_ready status; cmd_status ;;
+  reveal) login; ensure_password_ready reveal; download_backup; cmd_reveal ;;
+  apply)  login; ensure_password_ready apply; cmd_apply "${2:-}" ;;
   -h|--help|help) usage 0 ;;
   *) usage 1 ;;
 esac
